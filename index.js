@@ -11,12 +11,30 @@ const app = express();
 app.use(cors())
 
 const port = 3000;
-app.post('/webhook', express.raw({type: 'application/json'}),createOnlineOrder );
+
+const MAX_RETRIES = 5;
+const RETRY_DELAY_MS = 1000;
+
+async function retryHandler(req, res) {
+  let attempts = 0;
+  while (attempts < MAX_RETRIES) {
+    try {
+      await createOnlineOrder(req, res);
+      return;
+    } catch (error) {
+      attempts++;
+      if (attempts >= MAX_RETRIES) {
+        return res.status(500).send({ error: "Webhook processing failed after retries." });
+      }
+      await new Promise(resolve => setTimeout(resolve, RETRY_DELAY_MS));
+    }
+  }
+}
+
+app.post('/webhook', express.raw({type: 'application/json'}), retryHandler);
 app.use(express.json());
 app.use(morgan("dev"));
 app.use(express.static("uploads"));
-
-
 
 bootstrap(app);
 dbConnection();
