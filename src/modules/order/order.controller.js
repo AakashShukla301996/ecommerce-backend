@@ -7,7 +7,7 @@ import { orderModel } from "../../../Database/models/order.model.js";
 import Stripe from "stripe";
 import { userModel } from "../../../Database/models/user.model.js";
 const stripe = new Stripe(
-  "sk_test_51NV8e0HVbfRYk4SfG3Ul84cabreiXkPbW1xMugwqvU9is2Z2ICEafTtG6NHLIUdFVIjkiRHYmAPKxCLsCpoU2NnN00LVpHcixz"
+  ""
 );
 
 const createCashOrder = catchAsyncError(async (req, res, next) => {
