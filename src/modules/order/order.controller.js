@@ -6,10 +6,7 @@ import { orderModel } from "../../../Database/models/order.model.js";
 
 import Stripe from "stripe";
 import { userModel } from "../../../Database/models/user.model.js";
-const stripe = new Stripe(
-  ""
-);
-
+const stripe ="";
 const createCashOrder = catchAsyncError(async (req, res, next) => {
   let cart = await cartModel.findById(req.params.id);
 
