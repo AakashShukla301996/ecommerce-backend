@@ -23,7 +23,7 @@ categoryRouter
     validate(addCategoryValidation),
     category.addCategory
   )
-  .get(category.getAllCategories);
+  .get(category.getAllCategories); // Assuming pagination is handled in controller itself
 
 categoryRouter
   .route("/:id")
