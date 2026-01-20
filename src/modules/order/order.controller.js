@@ -55,9 +55,24 @@ const getSpecificOrder = catchAsyncError(async (req, res, next) => {
 });
 
 const getAllOrders = catchAsyncError(async (req, res, next) => {
-  let orders = await orderModel.findOne({}).populate("cartItems.productId");
+  const page = Math.max(parseInt(req.query.page) || 1, 1);
+  const limit = Math.max(parseInt(req.query.limit) || 20, 1);
+  const skip = (page - 1) * limit;
 
-  res.status(200).json({ message: "success", orders });
+  const totalOrdersCount = await orderModel.countDocuments();
+  const orders = await orderModel.find({})
+    .populate("cartItems.productId")
+    .skip(skip)
+    .limit(limit);
+
+  res.status(200).json({
+    message: "success",
+    page,
+    limit,
+    totalOrdersCount,
+    totalPages: Math.ceil(totalOrdersCount / limit),
+    orders
+  });
 });
 
 const createCheckOutSession = catchAsyncError(async (req, res, next) => {
