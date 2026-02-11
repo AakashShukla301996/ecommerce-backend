@@ -8,6 +8,11 @@ import Stripe from "stripe";
 import { userModel } from "../../../Database/models/user.model.js";
 const stripe ="";
 const createCashOrder = catchAsyncError(async (req, res, next) => {
+  // Security change: allow only admin role to access POST /api/v1/orders/:id
+  if (!req.user || req.user.role !== "admin") {
+    return next(new AppError("You do not have permission to perform this action", 403));
+  }
+
   let cart = await cartModel.findById(req.params.id);
 
   // console.log(cart);
