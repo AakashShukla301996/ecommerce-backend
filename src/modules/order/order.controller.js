@@ -8,39 +8,43 @@ import Stripe from "stripe";
 import { userModel } from "../../../Database/models/user.model.js";
 const stripe ="";
 const createCashOrder = catchAsyncError(async (req, res, next) => {
-  let cart = await cartModel.findById(req.params.id);
+  try {
+    let cart = await cartModel.findById(req.params.id);
 
-  // console.log(cart);
-  let totalOrderPrice = cart.totalPriceAfterDiscount
-    ? cart.totalPriceAfterDiscount
-    : cart.totalPrice;
+    // console.log(cart);
+    let totalOrderPrice = cart.totalPriceAfterDiscount
+      ? cart.totalPriceAfterDiscount
+      : cart.totalPrice;
 
-  console.log(cart.cartItem);
-  const order = new orderModel({
-    userId: req.user._id,
-    cartItem: cart.cartItem,
-    totalOrderPrice,
-    shippingAddress: req.body.shippingAddress,
-  });
+    console.log(cart.cartItem);
+    const order = new orderModel({
+      userId: req.user._id,
+      cartItem: cart.cartItem,
+      totalOrderPrice,
+      shippingAddress: req.body.shippingAddress,
+    });
 
-  await order.save();
+    await order.save();
 
-  // console.log(order);
-  if (order) {
-    let options = cart.cartItem.map((item) => ({
-      updateOne: {
-        filter: { _id: item.productId },
-        update: { $inc: { quantity: -item.quantity, sold: item.quantity } },
-      },
-    }));
+    // console.log(order);
+    if (order) {
+      let options = cart.cartItem.map((item) => ({
+        updateOne: {
+          filter: { _id: item.productId },
+          update: { $inc: { quantity: -item.quantity, sold: item.quantity } },
+        },
+      }));
 
-    await productModel.bulkWrite(options);
+      await productModel.bulkWrite(options);
 
-    await cartModel.findByIdAndDelete(req.params.id);
+      await cartModel.findByIdAndDelete(req.params.id);
 
-    return res.status(201).json({ message: "success", order });
-  } else {
-    next(new AppError("Error in cart ID", 404));
+      return res.status(201).json({ message: "success", order });
+    } else {
+      next(new AppError("Error in cart ID", 404));
+    }
+  } catch (error) {
+    next(error);
   }
 });
 
