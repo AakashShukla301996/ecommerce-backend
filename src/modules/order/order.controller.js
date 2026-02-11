@@ -7,6 +7,12 @@ import { orderModel } from "../../../Database/models/order.model.js";
 import Stripe from "stripe";
 import { userModel } from "../../../Database/models/user.model.js";
 const stripe ="";
+
+const rateLimitMap = new Map();
+
+const RATE_LIMIT_MAX = 60; // max 60 requests
+const RATE_LIMIT_WINDOW_MS = 60 * 1000; // per 1 minute per user
+
 const createCashOrder = catchAsyncError(async (req, res, next) => {
   let cart = await cartModel.findById(req.params.id);
 
@@ -55,6 +61,28 @@ const getSpecificOrder = catchAsyncError(async (req, res, next) => {
 });
 
 const getAllOrders = catchAsyncError(async (req, res, next) => {
+  const userId = req.user._id.toString();
+  const currentTime = Date.now();
+
+  // Rate limiting logic for GET /api/v1/orders/all
+  const record = rateLimitMap.get(userId);
+  if (!record) {
+    // First request for user
+    rateLimitMap.set(userId, { count: 1, startTime: currentTime });
+  } else {
+    if (currentTime - record.startTime < RATE_LIMIT_WINDOW_MS) {
+      // inside window
+      if (record.count >= RATE_LIMIT_MAX) {
+        return next(new AppError("Too many requests, please try again later.", 429));
+      }
+      record.count++;
+      rateLimitMap.set(userId, record);
+    } else {
+      // reset window
+      rateLimitMap.set(userId, { count: 1, startTime: currentTime });
+    }
+  }
+
   let orders = await orderModel.findOne({}).populate("cartItems.productId");
 
   res.status(200).json({ message: "success", orders });
