@@ -3,10 +3,26 @@ import { AppError } from "../../utils/AppError.js";
 import { cartModel } from "../../../Database/models/cart.model.js";
 import { productModel } from "../../../Database/models/product.model.js";
 import { orderModel } from "../../../Database/models/order.model.js";
+import { userModel } from "../../../Database/models/user.model.js";
 
 import Stripe from "stripe";
-import { userModel } from "../../../Database/models/user.model.js";
-const stripe ="";
+import Redis from "ioredis";
+
+const stripe = "";
+const redis = new Redis({
+  // default connection localhost:6379, adjust accordingly if necessary
+  // no password and other settings assumed
+  connectTimeout: 2000,
+});
+
+async function ensureIndexes() {
+  // Ensure index on userId for faster queries in getSpecificOrder and getAllOrders
+  await orderModel.collection.createIndex({ userId: 1 });
+  // Also an index on cartItem.productId can speed up populate queries if frequent
+  await orderModel.collection.createIndex({ "cartItem.productId": 1 });
+}
+ensureIndexes().catch(() => {});
+
 const createCashOrder = catchAsyncError(async (req, res, next) => {
   let cart = await cartModel.findById(req.params.id);
 
@@ -37,6 +53,9 @@ const createCashOrder = catchAsyncError(async (req, res, next) => {
     await productModel.bulkWrite(options);
 
     await cartModel.findByIdAndDelete(req.params.id);
+    // Invalidate cached orders list for this user and global
+    await redis.del(`orders:user:${req.user._id.toString()}`);
+    await redis.del(`orders:all`);
 
     return res.status(201).json({ message: "success", order });
   } else {
@@ -45,17 +64,40 @@ const createCashOrder = catchAsyncError(async (req, res, next) => {
 });
 
 const getSpecificOrder = catchAsyncError(async (req, res, next) => {
-  console.log(req.user._id);
+  const cacheKey = `orders:user:${req.user._id.toString()}`;
+  let cached = await redis.get(cacheKey);
+  if (cached) {
+    const order = JSON.parse(cached);
+    return res.status(200).json({ message: "success", order });
+  }
 
   let order = await orderModel
     .findOne({ userId: req.user._id })
-    .populate("cartItems.productId");
+    .populate("cartItem.productId");
+
+  if (!order) {
+    // Return empty response same format for backward compatibility
+    return res.status(200).json({ message: "success", order: null });
+  }
+
+  // Cache with TTL 60 seconds
+  await redis.set(cacheKey, JSON.stringify(order), "EX", 60);
 
   res.status(200).json({ message: "success", order });
 });
 
 const getAllOrders = catchAsyncError(async (req, res, next) => {
-  let orders = await orderModel.findOne({}).populate("cartItems.productId");
+  const cacheKey = `orders:all`;
+
+  let cached = await redis.get(cacheKey);
+  if (cached) {
+    const orders = JSON.parse(cached);
+    return res.status(200).json({ message: "success", orders });
+  }
+
+  let orders = await orderModel.find({}).populate("cartItem.productId");
+
+  await redis.set(cacheKey, JSON.stringify(orders), "EX", 60);
 
   res.status(200).json({ message: "success", orders });
 });
@@ -113,8 +155,7 @@ const createOnlineOrder = catchAsyncError(async (request, response) => {
   // Handle the event
   if (event.type == "checkout.session.completed") {
     // const checkoutSessionCompleted = event.data.object;
-    card(event.data.object,response)
-
+    card(event.data.object,response);
 
   } else {
     console.log(`Unhandled event type ${event.type}`);
@@ -127,9 +168,9 @@ const createOnlineOrder = catchAsyncError(async (request, response) => {
 async function card (e,res){
   let cart = await cartModel.findById(e.client_reference_id);
 
-  if(!cart) return next(new AppError("Cart was not found",404))
+  if(!cart) return new AppError("Cart was not found",404);
 
-  let user = await userModel.findOne({email:e.customer_email})
+  let user = await userModel.findOne({email:e.customer_email});
   const order = new orderModel({
     userId: user._id,
     cartItem: cart.cartItem,
@@ -155,9 +196,13 @@ async function card (e,res){
 
     await cartModel.findOneAndDelete({userId: user._id});
 
+    // Invalidate cached orders list for this user and global
+    await redis.del(`orders:user:${user._id.toString()}`);
+    await redis.del(`orders:all`);
+
     return res.status(201).json({ message: "success", order });
   } else {
-    next(new AppError("Error in cart ID", 404));
+    return new AppError("Error in cart ID", 404);
   }
 }
 
