@@ -6,7 +6,17 @@ import { orderModel } from "../../../Database/models/order.model.js";
 
 import Stripe from "stripe";
 import { userModel } from "../../../Database/models/user.model.js";
-const stripe ="";
+import redis from "redis";
+
+const stripe = "";
+
+const redisClient = redis.createClient({
+  socket: {
+    timeout: 2000,
+  },
+});
+redisClient.connect().catch(() => {});
+
 const createCashOrder = catchAsyncError(async (req, res, next) => {
   let cart = await cartModel.findById(req.params.id);
 
@@ -49,16 +59,40 @@ const getSpecificOrder = catchAsyncError(async (req, res, next) => {
 
   let order = await orderModel
     .findOne({ userId: req.user._id })
-    .populate("cartItems.productId");
+    .populate("cartItem.productId");
 
   res.status(200).json({ message: "success", order });
 });
 
 const getAllOrders = catchAsyncError(async (req, res, next) => {
-  let orders = await orderModel.findOne({}).populate("cartItems.productId");
+  const cacheKey = "orders:all";
+
+  try {
+    const cachedData = await redisClient.get(cacheKey);
+    if (cachedData) {
+      const orders = JSON.parse(cachedData);
+      return res.status(200).json({ message: "success", orders });
+    }
+  } catch {
+    // Ignore cache errors, fallback to DB
+  }
+
+  let orders = await orderModel.find({}).populate("cartItem.productId");
+
+  // set TTL 60 seconds
+  try {
+    await redisClient.setEx(cacheKey, 60, JSON.stringify(orders));
+  } catch {
+    // Ignore cache errors
+  }
 
   res.status(200).json({ message: "success", orders });
 });
+
+// Ensure index on userId for getSpecificOrder
+orderModel.collection.createIndex({ userId: 1 }).catch(() => {});
+// Ensure index on userId for orders query optimization
+orderModel.collection.createIndex({ userId: 1 }).catch(() => {});
 
 const createCheckOutSession = catchAsyncError(async (req, res, next) => {
   let cart = await cartModel.findById(req.params.id);
