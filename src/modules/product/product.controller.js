@@ -19,19 +19,64 @@ const addProduct = catchAsyncError(async (req, res, next) => {
 });
 
 const getAllProducts = catchAsyncError(async (req, res, next) => {
-  let apiFeature = new ApiFeatures(productModel.find(), req.query)
-    .pagination()
-    .fields()
-    .filteration()
-    .search()
-    .sort();
-  const PAGE_NUMBER = apiFeature.queryString.page * 1 || 1;
-  const getAllProducts = await apiFeature.mongooseQuery;
+  // Validation for inputs
+  const { category, minPrice, maxPrice, page, limit, search } = req.query;
 
-  res
-    .status(201)
-    .json({ page: PAGE_NUMBER, message: "success", getAllProducts });
+  // Build filter object separately to use with mongoose find()
+  const filters = {};
+
+  if (category) {
+    filters.category = category;
+  }
+
+  if (minPrice !== undefined || maxPrice !== undefined) {
+    filters.price = {};
+    if (minPrice !== undefined) {
+      const min = parseFloat(minPrice);
+      if (isNaN(min) || min < 0) {
+        return next(new AppError("Invalid minPrice query parameter", 400));
+      }
+      filters.price.$gte = min;
+    }
+    if (maxPrice !== undefined) {
+      const max = parseFloat(maxPrice);
+      if (isNaN(max) || max < 0) {
+        return next(new AppError("Invalid maxPrice query parameter", 400));
+      }
+      filters.price.$lte = max;
+    }
+    // Remove price filter if no valid bounds
+    if (Object.keys(filters.price).length === 0) {
+      delete filters.price;
+    }
+  }
+
+  let mongooseQuery = productModel.find(filters);
+
+  // Search based on 'search' parameter in title (case-insensitive)
+  if (search) {
+    mongooseQuery = mongooseQuery.find({
+      title: { $regex: search, $options: "i" },
+    });
+  }
+
+  // Pagination defaults
+  const parsedPage = parseInt(page, 10);
+  const parsedLimit = parseInt(limit, 10);
+
+  const currentPage = !isNaN(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+  const perPage = !isNaN(parsedLimit) && parsedLimit > 0 ? parsedLimit : 10;
+
+  const skip = (currentPage - 1) * perPage;
+
+  mongooseQuery = mongooseQuery.skip(skip).limit(perPage);
+
+  const getAllProducts = await mongooseQuery;
+
+  // For backward compatibility we keep the response fields similar, adding a page key
+  res.status(201).json({ page: currentPage, message: "success", getAllProducts });
 });
+
 const getSpecificProduct = catchAsyncError(async (req, res, next) => {
   const { id } = req.params;
   const getSpecificProduct = await productModel.findByIdAndUpdate(id);
